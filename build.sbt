@@ -15,7 +15,7 @@ libraryDependencies += "org.scalatestplus.play" %% "scalatestplus-play" % "7.0.2
 
 val playVersion = "3.0.3"
 val playPac4jVersion = "13.0.3-PLAY3.0"
-val pac4jVersion = "6.6.1"
+val pac4jVersion = "6.7.0"
 val sttpVersion = "3.11.0"
 val awsUtilsVersion = "0.1.345"
 val jackson3Version = "3.3.0"
@@ -32,18 +32,18 @@ libraryDependencies ++= Seq(
   "uk.gov.nationalarchives" %% "tdr-graphql-client" % "0.0.309",
   "uk.gov.nationalarchives" %% "tdr-auth-utils" % "0.0.310",
   "uk.gov.nationalarchives" %% "tdr-generated-graphql" % "0.0.500",
-  "uk.gov.nationalarchives" %% "tdr-statuses" % "0.0.57",
-  "uk.gov.nationalarchives" %% "tdr-service-inputs" % "0.0.57",
+  "uk.gov.nationalarchives" %% "tdr-statuses" % "0.0.59",
+  "uk.gov.nationalarchives" %% "tdr-service-inputs" % "0.0.60",
   "uk.gov.nationalarchives" % "da-metadata-schema_2.13" % "0.0.156",
   "uk.gov.nationalarchives" %% "tdr-metadata-validation" % "0.0.275",
   "uk.gov.nationalarchives" %% "s3-utils" % awsUtilsVersion,
   "uk.gov.nationalarchives" %% "sns-utils" % awsUtilsVersion,
   "uk.gov.nationalarchives" %% "stepfunction-utils" % awsUtilsVersion,
-  "uk.gov.nationalarchives" %% "tdr-state-control" % "0.0.57",
-  "ch.qos.logback" % "logback-classic" % "1.6.7",
+  "uk.gov.nationalarchives" %% "tdr-state-control" % "0.0.60",
+  "ch.qos.logback" % "logback-classic" % "1.6.8",
   ws,
   "com.github.tomakehurst" % "wiremock-standalone" % "3.0.1" % Test,
-  "org.mockito" % "mockito-core" % "5.24.0" % Test,
+  "org.mockito" % "mockito-core" % "5.25.0" % Test,
   "org.scalatestplus" %% "mockito-3-4" % "3.2.10.0" % Test,
   "org.jsoup" % "jsoup" % "1.24.1" % Test
 )
