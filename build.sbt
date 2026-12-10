@@ -67,7 +67,7 @@ dependencyOverrides ++= Seq(
   "tools.jackson.dataformat" % "jackson-dataformat-yaml" % jackson3Version
 )
 
-val nettyVersion = "4.2.21.Final"
+val nettyVersion = "4.2.22.Final"
 val bouncyCastleVersion = "1.87"
 dependencyOverrides ++= Seq(
   "netty-buffer",
