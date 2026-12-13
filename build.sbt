@@ -49,9 +49,9 @@ libraryDependencies ++= Seq(
 )
 libraryDependencies += "org.scala-lang.modules" %% "scala-java8-compat" % "1.0.2"
 
-dependencyOverrides += "com.fasterxml.jackson.core" % "jackson-databind" % "2.23.0"
-dependencyOverrides += "com.fasterxml.jackson.core" % "jackson-core" % "2.23.0"
-val jackson2Version = "2.23.0"
+dependencyOverrides += "com.fasterxml.jackson.core" % "jackson-databind" % "2.23.1"
+dependencyOverrides += "com.fasterxml.jackson.core" % "jackson-core" % "2.23.1"
+val jackson2Version = "2.23.1"
 dependencyOverrides ++= Seq(
   "com.fasterxml.jackson.core" % "jackson-databind" % jackson2Version,
   "com.fasterxml.jackson.core" % "jackson-core" % jackson2Version,
