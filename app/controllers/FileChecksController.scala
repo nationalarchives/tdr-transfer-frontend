@@ -131,7 +131,7 @@ class FileChecksController @Inject() (
       }
   }
 
-  def transferProgress(consignmentId: UUID): Action[AnyContent] = secureAction.async { implicit request =>
+  def transferProgress(consignmentId: UUID): Action[AnyContent] = judgmentUserAndTypeAction(consignmentId) { implicit request: Request[AnyContent] =>
     for {
       fileCheck <- getFileChecksProgress(request, consignmentId)
       result <- {
@@ -140,7 +140,12 @@ class FileChecksController @Inject() (
             for {
               consignmentStatuses <- consignmentStatusService.getConsignmentStatuses(consignmentId, request.token.bearerAccessToken)
               exportStatus = consignmentStatusService.getStatusValues(consignmentStatuses, ExportType).values.headOption.flatten
-            } yield TransferProgress(CompletedValue.value, exportStatus.getOrElse(""))
+              // Export is set to InProgress before the step function is started, so only report it once the trigger is confirmed.
+              confirmedExportStatus <- exportStatus match {
+                case Some(InProgressValue.value) => confirmJudgmentExportTriggered(consignmentId).map(triggered => if (triggered) InProgressValue.value else "")
+                case status                      => Future.successful(status.getOrElse(""))
+              }
+            } yield TransferProgress(CompletedValue.value, confirmedExportStatus)
           } else {
             Future(TransferProgress(CompletedWithIssuesValue.value))
           }
@@ -149,6 +154,16 @@ class FileChecksController @Inject() (
         }
       }
     } yield Ok(result.asJson.noSpaces)
+  }
+
+  private def confirmJudgmentExportTriggered(consignmentId: UUID)(implicit request: Request[AnyContent]): Future[Boolean] = {
+    (for {
+      consignmentRef <- consignmentService.getConsignmentRef(consignmentId, request.token.bearerAccessToken)
+      triggered <- consignmentExportService.triggerJudgmentExport(consignmentId, consignmentRef, request.token)
+    } yield triggered).recover { case exception: Exception =>
+      logger.error(s"Failed to confirm the export was triggered for consignment $consignmentId", exception)
+      false
+    }
   }
 
   def fileChecksPage(consignmentId: UUID, uploadFailed: Option[String], error: Option[String] = None): Action[AnyContent] = standardUserAndTypeAction(consignmentId) {
@@ -205,7 +220,10 @@ class FileChecksController @Inject() (
                 throw new Exception(s"Backend checks trigger failure for consignment $consignmentId")
               }
           } yield {
-            if (fileChecks.isComplete) {
+            val exportTriggered = consignmentStatusService.getStatusValues(statuses, ExportType).values.headOption.flatten.isDefined
+            // The progress page continues the transfer, so a judgment user stays there until the export has been triggered.
+            val transferNeedsContinuing = isJudgmentUser && fileChecks.allChecksSucceeded && !exportTriggered
+            if (fileChecks.isComplete && !transferNeedsContinuing) {
               Ok(
                 views.html.fileChecksProgressAlreadyConfirmed(
                   consignmentId,
@@ -250,7 +268,7 @@ class FileChecksController @Inject() (
                 for {
                   _ <- confirmTransferService.addFinalTransferConfirmation(consignmentId, bearerAccessToken, legalCustodyTransferConfirmation)
                   _ <- consignmentExportService.updateTransferInitiated(consignmentId, bearerAccessToken)
-                  _ <- consignmentExportService.triggerExport(consignmentId, consignmentRef, token)
+                  _ <- consignmentExportService.triggerJudgmentExport(consignmentId, consignmentRef, token)
                 } yield "Completed"
               } else {
                 Future("FileChecksFailed")
@@ -264,7 +282,7 @@ class FileChecksController @Inject() (
 
   private def waitForFileChecksToBeCompleted(consignmentId: UUID)(implicit request: Request[AnyContent]): Future[Unit] = {
     val totalSleepTime = applicationConfig.fileChecksTotalTimeoutSeconds * 1000 // Total sleep time in milliseconds
-    val interval = 5 * 1000 // Interval time in milliseconds (5 seconds)
+    val interval = 2 * 1000 // Interval time in milliseconds (2 seconds)
     val intervals = totalSleepTime / interval
 
     def checkStatus(remainingIntervals: Int): Future[Unit] = {

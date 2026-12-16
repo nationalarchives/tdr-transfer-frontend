@@ -24,7 +24,7 @@ class StepFunction @Inject() (val applicationConfig: ApplicationConfig)(implicit
         )
         .onError(err => {
           logger.error(s"Step function $stepFunctionName trigger failed: ${err.getMessage}")
-          throw new Exception(s"Step function $stepFunctionName trigger failed: ${err.getMessage}")
+          throw new Exception(s"Step function $stepFunctionName trigger failed: ${err.getMessage}", err)
         })
         .unsafeToFuture()
     } yield true

@@ -13,6 +13,7 @@ import org.scalatest.wordspec.AnyWordSpec
 import org.scalatestplus.mockito.MockitoSugar
 import play.api.{ConfigLoader, Configuration}
 import sangria.ast.Document
+import software.amazon.awssdk.services.sfn.model.ExecutionAlreadyExistsException
 import sttp.client3.SttpBackend
 import uk.gov.nationalarchives.tdr.common.utils.serviceinputs.Inputs.ExportInput
 import uk.gov.nationalarchives.tdr.keycloak.Token
@@ -78,6 +79,43 @@ class ConsignmentExportServiceSpec extends AnyWordSpec with MockitoSugar {
 
       error.getMessage should equal("something went wrong")
     }
+  }
+
+  "triggerJudgmentExport" should {
+    "trigger the step function with a fixed execution name" in {
+      val (service, stepFunction) = judgmentExportService(Future.successful(true))
+      val consignmentId = UUID.randomUUID()
+      val nameCaptor: ArgumentCaptor[String] = ArgumentCaptor.forClass(classOf[String])
+      val inputCaptor: ArgumentCaptor[ExportInput] = ArgumentCaptor.forClass(classOf[ExportInput])
+
+      service.triggerJudgmentExport(consignmentId, consignmentRef, mock[Token]).futureValue should be(true)
+
+      verify(stepFunction).triggerStepFunction(any[String], inputCaptor.capture(), any[String], nameCaptor.capture())(any[Encoder[ExportInput]])
+      nameCaptor.getValue shouldBe s"$consignmentRef-export"
+      inputCaptor.getValue.consignmentId shouldBe consignmentId.toString
+    }
+
+    "return true if the execution already exists" in {
+      val alreadyExists = ExecutionAlreadyExistsException.builder().message("Execution Already Exists").build()
+      val (service, _) = judgmentExportService(Future.failed(new Exception("Step function Export trigger failed", alreadyExists)))
+
+      service.triggerJudgmentExport(UUID.randomUUID(), consignmentRef, mock[Token]).futureValue should be(true)
+    }
+
+    "return an error if the step function fails to trigger for another reason" in {
+      val (service, _) = judgmentExportService(Future.failed(new Exception("Step function Export trigger failed")))
+
+      service.triggerJudgmentExport(UUID.randomUUID(), consignmentRef, mock[Token]).failed.futureValue.getMessage should equal("Step function Export trigger failed")
+    }
+  }
+
+  private def judgmentExportService(triggerResponse: Future[Boolean]): (ConsignmentExportService, StepFunction) = {
+    val stepFunction = mock[StepFunction]
+    val applicationConfig = mock[ApplicationConfig]
+    when(applicationConfig.exportStepFunctionArn).thenReturn("stepFunctionArn")
+    when(stepFunction.triggerStepFunction(any[String], any[ExportInput], any[String], any[String])(any[Encoder[ExportInput]]))
+      .thenReturn(triggerResponse)
+    (new ConsignmentExportService(stepFunction, applicationConfig, mock[GraphQLConfiguration]), stepFunction)
   }
 
   "updateTransferInitiated" should {

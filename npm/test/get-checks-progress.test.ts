@@ -1,4 +1,5 @@
 import {
+  continueTransfer,
   getConsignmentId,
   getDraftMetadataValidationProgress,
   getFileChecksProgress,
@@ -163,9 +164,34 @@ test("'getTransferProgress' returns a result rather than throwing when the page 
     JSON.stringify({ fileChecksStatus: "Completed", exportStatus: "InProgress" })
   )
 
-  const transferProgress: Boolean | Error = await getTransferProgress()
-  expect(isError(transferProgress)).toBe(false)
-  expect(transferProgress).toBe(true)
+  const transferProgress = await getTransferProgress()
+  expect(transferProgress).toEqual({
+    fileChecksStatus: "Completed",
+    exportStatus: "InProgress"
+  })
+})
+
+test("'continueTransfer' returns the plain text result of a successful request", async () => {
+  document.body.innerHTML = `
+    <input id="consignmentId" type="hidden" value="7d4ae1dd-caeb-496d-b503-ab0e8d82a12c">
+    <input name="csrfToken" value="abcde">
+    `
+  fetchMock.mockResponse("Completed")
+
+  await expect(continueTransfer()).resolves.toBe("Completed")
+  expect(fetchMock).toHaveBeenCalledWith("continue-transfer", expect.objectContaining({ method: "POST" }))
+})
+
+test("'continueTransfer' returns an error when the request fails", async () => {
+  document.body.innerHTML = `
+    <input id="consignmentId" type="hidden" value="7d4ae1dd-caeb-496d-b503-ab0e8d82a12c">
+    <input name="csrfToken" value="abcde">
+    `
+  fetchMock.mockResponse("error", { statusText: "Bad Gateway", status: 502 })
+
+  await expect(continueTransfer()).resolves.toEqual(
+    Error("Failed to continue transfer: Retrieving progress failed: Bad Gateway")
+  )
 })
 
 test("'getFileChecksProgress' surfaces backendChecksFailed when the api flags it", async () => {

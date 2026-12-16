@@ -284,6 +284,8 @@ class FileChecksResultsControllerSpec extends FrontEndTestHelper {
 
     "return a redirect to transfer complete for a judgements user when transfer is completed" in {
       val fileCheckResultsController = setUpFileChecksController("judgment", getValidJudgmentUserKeycloakConfiguration)
+      val consignmentStatuses = List(ConsignmentStatuses(UUID.randomUUID(), UUID.randomUUID(), "Export", InProgressValue.value, someDateTime, None))
+      setConsignmentStatusResponse(app.configuration, wiremockServer, consignmentStatuses = consignmentStatuses)
       setConsignmentTypeResponse(wiremockServer, "judgment")
       setConsignmentReferenceResponse(wiremockServer)
 
@@ -292,6 +294,18 @@ class FileChecksResultsControllerSpec extends FrontEndTestHelper {
         .apply(FakeRequest(GET, s"/consignment/$consignmentId/file-checks").withCSRFToken)
       status(recordCheckResultsPage) mustBe 303
       redirectLocation(recordCheckResultsPage).get must be(s"/judgment/$consignmentId/transfer-complete")
+    }
+
+    "return a redirect to the file checks page for a judgements user when transfer is completed but the export has not been triggered" in {
+      val fileCheckResultsController = setUpFileChecksController("judgment", getValidJudgmentUserKeycloakConfiguration)
+      setConsignmentTypeResponse(wiremockServer, "judgment")
+      setConsignmentReferenceResponse(wiremockServer)
+
+      val recordCheckResultsPage = fileCheckResultsController
+        .judgmentFileCheckResultsPage(consignmentId, Some(CompletedValue.value))
+        .apply(FakeRequest(GET, s"/consignment/$consignmentId/file-checks").withCSRFToken)
+      status(recordCheckResultsPage) mustBe 303
+      redirectLocation(recordCheckResultsPage).get must be(s"/judgment/$consignmentId/file-checks")
     }
 
     "return a file checks failed page for a judgments user when transfer is completed with issues" in {
@@ -332,7 +346,7 @@ class FileChecksResultsControllerSpec extends FrontEndTestHelper {
       resultsPageAsString must include(expectedFailureReturnButton)
     }
 
-    "return a redirect to judgments checked passed url for a judgements user" in {
+    "return a redirect to the file checks page for a judgements user when checks passed but the export has not been triggered" in {
       val fileCheckResultsController = setUpFileChecksController("judgment", getValidJudgmentUserKeycloakConfiguration)
 
       // Export status not set
@@ -345,7 +359,7 @@ class FileChecksResultsControllerSpec extends FrontEndTestHelper {
         .judgmentFileCheckResultsPage(consignmentId, None)
         .apply(FakeRequest(GET, s"/consignment/$consignmentId/file-checks").withCSRFToken)
       status(recordCheckResultsPage) mustBe 303
-      redirectLocation(recordCheckResultsPage).get must be(s"/judgment/$consignmentId/transfer-complete")
+      redirectLocation(recordCheckResultsPage).get must be(s"/judgment/$consignmentId/file-checks")
     }
 
     "render an error when export status is unknown value" in {

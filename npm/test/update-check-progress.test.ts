@@ -8,7 +8,11 @@ const mockGetCheckProgress = {
 
 const mockVerifyChecksHaveCompleted = {
   haveFileChecksCompleted: jest.fn(),
-  hasDraftMetadataValidationCompleted: jest.fn()
+  hasDraftMetadataValidationCompleted: jest.fn(),
+  hasJudgmentTransferCompleted: (progress: any) =>
+    jest
+      .requireActual("../src/checks/verify-checks-have-completed")
+      .hasJudgmentTransferCompleted(progress)
 }
 
 const mockRedirectToChecksResults = {
@@ -97,9 +101,9 @@ const typesOfProgress: {
 }
 
 const typesOfTransferProgress: {
-  [key: string]: {} | null
+  [key: string]: {} | Error
 } = {
-  noData: null,
+  noData: Error("No transfer progress data available"),
   inProgress: {
     fileChecksStatus: "InProgress",
     exportStatus: ""
@@ -107,6 +111,14 @@ const typesOfTransferProgress: {
   complete: {
     fileChecksStatus: "Completed",
     exportStatus: "InProgress"
+  },
+  completedWithoutExport: {
+    fileChecksStatus: "Completed",
+    exportStatus: ""
+  },
+  completedWithIssues: {
+    fileChecksStatus: "CompletedWithIssues",
+    exportStatus: ""
   }
 }
 
@@ -131,7 +143,7 @@ const mockGetFileChecksProgress: (progressType: string) => void = (
 const mockTransferProgress: (progressType: string) => void = (
   progressType: string
 ) => {
-  mockGetCheckProgress.continueTransfer.mockImplementation()
+  mockGetCheckProgress.continueTransfer.mockResolvedValue("Completed")
   mockGetCheckProgress.getTransferProgress.mockImplementation(
     (_) => typesOfTransferProgress[progressType]
   )
@@ -419,7 +431,101 @@ test("'updateFileCheckProgress' does not call goToNextPage for a judgment user i
   checks.updateFileCheckProgress(true, mockGoToNextPage)
   await jest.runOnlyPendingTimersAsync()
 
+  expect(mockGoToNextPage).not.toHaveBeenCalled()
+})
+
+test("'updateFileCheckProgress' calls goToNextPage for a judgment user if the checks completed with issues", async () => {
+  mockTransferProgress("completedWithIssues")
+
+  checks.updateFileCheckProgress(true, mockGoToNextPage)
+  await jest.runOnlyPendingTimersAsync()
+
   expect(mockGoToNextPage).toHaveBeenCalled()
+})
+
+test("'updateFileCheckProgress' does not call goToNextPage for a judgment user until the export has been triggered", async () => {
+  mockTransferProgress("completedWithoutExport")
+
+  checks.updateFileCheckProgress(true, mockGoToNextPage)
+  await jest.advanceTimersByTimeAsync(20000)
+
+  expect(mockGoToNextPage).not.toHaveBeenCalled()
+  // Only the initial request; it may still be running on the server, so no retry yet.
+  expect(mockGetCheckProgress.continueTransfer).toHaveBeenCalledTimes(1)
+})
+
+test("'updateFileCheckProgress' polls every second for a judgment user for a short time after the checks complete", async () => {
+  mockTransferProgress("completedWithoutExport")
+
+  checks.updateFileCheckProgress(true, mockGoToNextPage)
+  await jest.advanceTimersByTimeAsync(5000)
+  expect(mockGetCheckProgress.getTransferProgress).toHaveBeenCalledTimes(1)
+
+  await jest.advanceTimersByTimeAsync(1000)
+  expect(mockGetCheckProgress.getTransferProgress).toHaveBeenCalledTimes(2)
+
+  // Back to the normal interval once the fast window has passed.
+  await jest.advanceTimersByTimeAsync(14000)
+  const callsAfterFastWindow =
+    mockGetCheckProgress.getTransferProgress.mock.calls.length
+  await jest.advanceTimersByTimeAsync(4000)
+  expect(mockGetCheckProgress.getTransferProgress).toHaveBeenCalledTimes(
+    callsAfterFastWindow
+  )
+  await jest.advanceTimersByTimeAsync(1000)
+  expect(mockGetCheckProgress.getTransferProgress).toHaveBeenCalledTimes(
+    callsAfterFastWindow + 1
+  )
+})
+
+test("'updateFileCheckProgress' retries continue-transfer for a judgment user if the export has not been triggered", async () => {
+  mockTransferProgress("completedWithoutExport")
+
+  checks.updateFileCheckProgress(true, mockGoToNextPage)
+  await jest.advanceTimersByTimeAsync(40000)
+
+  expect(mockGetCheckProgress.continueTransfer).toHaveBeenCalledTimes(2)
+  expect(mockGoToNextPage).not.toHaveBeenCalled()
+
+  mockTransferProgress("complete")
+  await jest.advanceTimersByTimeAsync(5000)
+
+  expect(mockGoToNextPage).toHaveBeenCalledWith("#file-checks-form")
+})
+
+test("'updateFileCheckProgress' backs off between continue-transfer retries for a judgment user", async () => {
+  mockTransferProgress("completedWithoutExport")
+  mockGetCheckProgress.continueTransfer.mockResolvedValue(
+    Error("Failed to continue transfer: Bad Gateway")
+  )
+
+  checks.updateFileCheckProgress(true, mockGoToNextPage)
+  await jest.advanceTimersByTimeAsync(40000)
+  expect(mockGetCheckProgress.continueTransfer).toHaveBeenCalledTimes(2)
+
+  // The first retry waits 30 seconds before the next.
+  await jest.advanceTimersByTimeAsync(20000)
+  expect(mockGetCheckProgress.continueTransfer).toHaveBeenCalledTimes(2)
+  await jest.advanceTimersByTimeAsync(5000)
+  expect(mockGetCheckProgress.continueTransfer).toHaveBeenCalledTimes(3)
+
+  // The second waits 60 seconds.
+  await jest.advanceTimersByTimeAsync(55000)
+  expect(mockGetCheckProgress.continueTransfer).toHaveBeenCalledTimes(3)
+  await jest.advanceTimersByTimeAsync(5000)
+  expect(mockGetCheckProgress.continueTransfer).toHaveBeenCalledTimes(4)
+})
+
+test("'updateFileCheckProgress' does not send another continue-transfer while a retry is still running", async () => {
+  mockTransferProgress("completedWithoutExport")
+  mockGetCheckProgress.continueTransfer
+    .mockResolvedValueOnce("Completed")
+    .mockImplementation(() => new Promise(() => {}))
+
+  checks.updateFileCheckProgress(true, mockGoToNextPage)
+  await jest.advanceTimersByTimeAsync(300000)
+
+  expect(mockGetCheckProgress.continueTransfer).toHaveBeenCalledTimes(2)
 })
 
 test("'updateFileCheckProgress' does not call goToNextPage for a judgment user if no file checks information is returned", async () => {

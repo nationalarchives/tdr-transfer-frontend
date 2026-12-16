@@ -105,7 +105,9 @@ export const getFileChecksProgress: () => Promise<
     )
 }
 
-export const getTransferProgress: () => Promise<Boolean | Error> = async () => {
+export const getTransferProgress: () => Promise<
+  ITransferProgress | Error
+> = async () => {
   const progress = await getProgress("transfer-progress")
   if (!isError(progress)) {
     const transferProgress = progress as ITransferProgress
@@ -117,29 +119,38 @@ export const getTransferProgress: () => Promise<Boolean | Error> = async () => {
       transferProgressInput.value = transferProgress.fileChecksStatus
     }
 
-    return (
-      transferProgress.fileChecksStatus === "CompletedWithIssues" ||
-      (transferProgress.fileChecksStatus === "Completed" &&
-        transferProgress.exportStatus !== undefined)
-    )
+    return transferProgress
   } else
     return Error(
       `Failed to retrieve progress for file checks: ${progress.message}`
     )
 }
 
-export const continueTransfer: () => Promise<String | Error> = async () => {
-  const progress = await getProgress("continue-transfer")
-  if (isError(progress)) {
-    return Error(
-      `Failed to retrieve progress for file checks: ${progress.message}`
-    )
-  }
+export const continueTransfer: () => Promise<string | Error> = async () => {
+  // The endpoint responds with plain text, so parsing it as JSON would report every success as a failure.
+  const result = await postToEndpoint("continue-transfer", (response) =>
+    response
+      .text()
+      .catch(() => Error("Continue transfer response could not be read"))
+  )
+  return isError(result)
+    ? Error(`Failed to continue transfer: ${result.message}`)
+    : result
 }
 
 const getProgress: (
   progressEndpoint: string
 ) => Promise<IProgress | Error> = async (progressEndpoint) => {
+  return postToEndpoint(progressEndpoint, (response) =>
+    // A non JSON body would otherwise reject rather than return an Error.
+    response.json().catch(() => Error(`Progress response was not valid JSON`))
+  )
+}
+
+const postToEndpoint = async <T>(
+  endpoint: string,
+  readBody: (response: Response) => Promise<T | Error>
+): Promise<T | Error> => {
   const consignmentId = getConsignmentId()
   if (!isError(consignmentId)) {
     const csrfInput: HTMLInputElement | null = document.querySelector(
@@ -157,7 +168,7 @@ const getProgress: (
     )
 
     try {
-      const result: Response | Error = await fetch(progressEndpoint, {
+      const result: Response | Error = await fetch(endpoint, {
         credentials: "include",
         method: "POST",
         headers: {
@@ -179,10 +190,7 @@ const getProgress: (
       } else if (result.status != 200) {
         return Error(`Retrieving progress failed: ${result.statusText}`)
       } else {
-        // A non JSON body would otherwise reject rather than return an Error.
-        return await result
-          .json()
-          .catch(() => Error(`Progress response was not valid JSON`))
+        return await readBody(result)
       }
     } finally {
       clearTimeout(timeoutId)

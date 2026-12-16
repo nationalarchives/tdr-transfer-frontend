@@ -1,6 +1,7 @@
 import {
   IDraftMetadataValidationProgress,
-  IFileCheckProgress
+  IFileCheckProgress,
+  ITransferProgress
 } from "./get-checks-progress"
 
 export const haveFileChecksCompleted: (
@@ -29,3 +30,10 @@ export const hasDraftMetadataValidationCompleted: (
 
   return progressStatus !== "InProgress"
 }
+
+// An empty exportStatus means the export has not been triggered, so the transfer is not complete yet.
+export const hasJudgmentTransferCompleted: (
+  transferProgress: ITransferProgress
+) => boolean = ({ fileChecksStatus, exportStatus }: ITransferProgress) =>
+  fileChecksStatus === "CompletedWithIssues" ||
+  (fileChecksStatus === "Completed" && Boolean(exportStatus))

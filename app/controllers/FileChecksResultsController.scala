@@ -82,7 +82,6 @@ class FileChecksResultsController @Inject() (
       for {
         reference <- consignmentService.getConsignmentRef(consignmentId, request.token.bearerAccessToken)
         result <- transferProgress match {
-          case Some(CompletedValue.value) => Future(Redirect(routes.TransferCompleteController.judgmentTransferComplete(consignmentId)).uncache())
           case Some(CompletedWithIssuesValue.value) | Some(FailedValue.value) =>
             Future(Ok(views.html.fileChecksResultsFailed(request.token.name, pageTitle, reference, isJudgmentUser = true)).uncache())
           case _ =>
@@ -91,13 +90,18 @@ class FileChecksResultsController @Inject() (
               exportStatus = consignmentStatusService.getStatusValues(consignmentStatuses, ExportType).values.headOption.flatten
               result <- exportStatus match {
                 case Some(InProgressValue.value) | Some(CompletedValue.value) | Some(FailedValue.value) =>
-                  Future(Ok(views.html.transferAlreadyCompleted(consignmentId, reference, request.token.name, isJudgmentUser = true)).uncache())
+                  if (transferProgress.contains(CompletedValue.value)) {
+                    Future(Redirect(routes.TransferCompleteController.judgmentTransferComplete(consignmentId)).uncache())
+                  } else {
+                    Future(Ok(views.html.transferAlreadyCompleted(consignmentId, reference, request.token.name, isJudgmentUser = true)).uncache())
+                  }
                 case None =>
                   consignmentService
                     .fileCheckProgressSummary(consignmentId, request.token.bearerAccessToken)
                     .map(fileCheck =>
                       if (fileCheck.allChecksSucceeded) {
-                        Redirect(routes.TransferCompleteController.judgmentTransferComplete(consignmentId)).uncache()
+                        // The export has not been triggered, so send the user back to the file checks page to continue the transfer.
+                        Redirect(routes.FileChecksController.judgmentFileChecksPage(consignmentId, None)).uncache()
                       } else {
                         Ok(views.html.fileChecksResultsFailed(request.token.name, pageTitle, reference, isJudgmentUser = true)).uncache()
                       }

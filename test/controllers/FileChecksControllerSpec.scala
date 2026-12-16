@@ -2,6 +2,7 @@ package controllers
 
 import cats.implicits.catsSyntaxOptionId
 import com.github.tomakehurst.wiremock.WireMockServer
+import com.github.tomakehurst.wiremock.client.WireMock
 import com.github.tomakehurst.wiremock.client.WireMock._
 import configuration.{ApplicationConfig, GraphQLConfiguration, KeycloakConfiguration}
 import graphql.codegen.GetConsignmentStatus.getConsignmentStatus.GetConsignment.ConsignmentStatuses
@@ -187,7 +188,10 @@ class FileChecksControllerSpec extends FrontEndTestHelper with TableDrivenProper
         val backendChecksService = mock[BackendChecksService]
         val dataString: String = progressData(filesProcessedWithAntivirus = 40, filesProcessedWithChecksum = 40, filesProcessedWithFFID = 40, allChecksSucceeded = true)
 
-        val uploadStatus = List(ConsignmentStatuses(UUID.randomUUID(), UUID.randomUUID(), UploadType.id, InProgress.value, someDateTime, None))
+        // A judgment user only sees this page once the export has been triggered.
+        val exportStatus =
+          if (userType == "judgment") List(ConsignmentStatuses(UUID.randomUUID(), UUID.randomUUID(), "Export", InProgress.value, someDateTime, None)) else Nil
+        val uploadStatus = ConsignmentStatuses(UUID.randomUUID(), UUID.randomUUID(), UploadType.id, InProgress.value, someDateTime, None) :: exportStatus
         when(backendChecksService.triggerBackendChecks(org.mockito.ArgumentMatchers.eq(consignmentId), anyString())).thenReturn(Future.successful(true))
         mockGetFileCheckProgress(dataString, userType)
         setUpdateConsignmentStatus(wiremockServer)
@@ -223,6 +227,29 @@ class FileChecksControllerSpec extends FrontEndTestHelper with TableDrivenProper
                                                                                  href="/$pathName/$consignmentId/file-checks">
         Continue"""
         )
+      }
+
+      if (userType == "judgment") {
+        "render the judgment fileChecks page if the checks are successful but the export has not been triggered" in {
+          val dataString: String = progressData(40, 40, 40, allChecksSucceeded = true)
+          val uploadStatus = List(ConsignmentStatuses(UUID.randomUUID(), UUID.randomUUID(), UploadType.id, CompletedValue.value, someDateTime, None))
+
+          mockGetFileCheckProgress(dataString, userType)
+          setConsignmentStatusResponse(app.configuration, wiremockServer, consignmentStatuses = uploadStatus)
+          setConsignmentReferenceResponse(wiremockServer)
+
+          val fileChecksPage = initialiseFileChecks(keycloakConfiguration)
+            .judgmentFileChecksPage(consignmentId, None)
+            .apply(FakeRequest(GET, s"/$pathName/$consignmentId/file-checks").withCSRFToken)
+          val fileChecksPageAsString = contentAsString(fileChecksPage)
+
+          playStatus(fileChecksPage) mustBe OK
+          // The progress page's script continues the transfer, which triggers the export.
+          fileChecksPageAsString must include("file-check-progress")
+          fileChecksPageAsString must include("""name="csrfToken"""")
+          fileChecksPageAsString must include(expectedForm)
+          fileChecksPageAsString must not include "Your upload and checks have been completed."
+        }
       }
 
       s"render the $userType file checks complete page if the file checks are complete and all checks are not successful" in {
@@ -526,13 +553,13 @@ class FileChecksControllerSpec extends FrontEndTestHelper with TableDrivenProper
 
   "FileChecksController transferProgress" should {
     "return in progress when file checks are still in progress" in {
-      val controller = initialiseFileChecks(getValidStandardUserKeycloakConfiguration)
+      val controller = initialiseFileChecks(getValidJudgmentUserKeycloakConfiguration)
 
-      mockGetFileCheckProgress(progressData(1, 1, 1, allChecksSucceeded = false), "standard")
+      mockGetFileCheckProgress(progressData(1, 1, 1, allChecksSucceeded = false), "judgment")
 
       val results = controller
         .transferProgress(consignmentId)
-        .apply(FakeRequest(POST, s"/consignment/$consignmentId/transfer-progress").withCSRFToken)
+        .apply(FakeRequest(POST, s"/judgment/$consignmentId/transfer-progress").withCSRFToken)
 
       playStatus(results) mustBe OK
 
@@ -541,13 +568,13 @@ class FileChecksControllerSpec extends FrontEndTestHelper with TableDrivenProper
     }
 
     "return CompletedWithIssues when file checks failed" in {
-      val controller = initialiseFileChecks(getValidStandardUserKeycloakConfiguration)
+      val controller = initialiseFileChecks(getValidJudgmentUserKeycloakConfiguration)
 
-      mockGetFileCheckProgress(progressData(40, 40, 40, allChecksSucceeded = false), "standard")
+      mockGetFileCheckProgress(progressData(40, 40, 40, allChecksSucceeded = false), "judgment")
 
       val results = controller
         .transferProgress(consignmentId)
-        .apply(FakeRequest(POST, s"/consignment/$consignmentId/transfer-progress").withCSRFToken)
+        .apply(FakeRequest(POST, s"/judgment/$consignmentId/transfer-progress").withCSRFToken)
 
       playStatus(results) mustBe OK
 
@@ -555,27 +582,84 @@ class FileChecksControllerSpec extends FrontEndTestHelper with TableDrivenProper
       transferProgressAsString must be("{\"fileChecksStatus\":\"CompletedWithIssues\",\"exportStatus\":\"\"}")
     }
 
-    "return Completed when file checks are succeeded and export is InProgress" in {
-      val controller = initialiseFileChecks(getValidStandardUserKeycloakConfiguration)
+    val exportTriggerResponses = Table(
+      ("description", "step function response", "expected export status"),
+      ("the export trigger is confirmed", aResponse().withStatus(200), "InProgress"),
+      (
+        "the export execution has already finished",
+        aResponse().withStatus(400).withBody("""{"__type":"com.amazonaws.swf.service.v2.model#ExecutionAlreadyExists","message":"Execution Already Exists"}"""),
+        "InProgress"
+      ),
+      ("the export trigger fails", aResponse().withStatus(500), "")
+    )
 
-      mockGetFileCheckProgress(progressData(40, 40, 40, allChecksSucceeded = true), "standard")
+    forAll(exportTriggerResponses) { (description, sfnResponse, expectedExportStatus) =>
+      s"return export status '$expectedExportStatus' when file checks succeeded, export is InProgress and $description" in {
+        val controller = initialiseFileChecks(getValidJudgmentUserKeycloakConfiguration)
+
+        mockGetFileCheckProgress(progressData(40, 40, 40, allChecksSucceeded = true), "judgment")
+        setConsignmentReferenceResponse(wiremockServer)
+        val consignmentStatuses = List(
+          ConsignmentStatuses(UUID.randomUUID(), UUID.randomUUID(), "Export", "InProgress", someDateTime, None)
+        )
+        setConsignmentStatusResponse(app.configuration, wiremockServer, consignmentStatuses = consignmentStatuses)
+        wiremockSfnServer.stubFor(post(anyUrl()).willReturn(sfnResponse))
+
+        val results = controller
+          .transferProgress(consignmentId)
+          .apply(FakeRequest(POST, s"/judgment/$consignmentId/transfer-progress").withCSRFToken)
+
+        playStatus(results) mustBe OK
+        contentAsString(results) must be(s"""{"fileChecksStatus":"Completed","exportStatus":"$expectedExportStatus"}""")
+        wiremockSfnServer.verify(
+          moreThanOrExactly(1),
+          postRequestedFor(anyUrl()).withRequestBody(containing(""""name":"TEST-TDR-2021-GB-export""""))
+        )
+      }
+    }
+
+    "return Completed with export status Completed without re-triggering the export" in {
+      val controller = initialiseFileChecks(getValidJudgmentUserKeycloakConfiguration)
+
+      mockGetFileCheckProgress(progressData(40, 40, 40, allChecksSucceeded = true), "judgment")
       val consignmentStatuses = List(
-        ConsignmentStatuses(UUID.randomUUID(), UUID.randomUUID(), "Export", "InProgress", someDateTime, None)
+        ConsignmentStatuses(UUID.randomUUID(), UUID.randomUUID(), "Export", "Completed", someDateTime, None)
       )
       setConsignmentStatusResponse(app.configuration, wiremockServer, consignmentStatuses = consignmentStatuses)
 
       val results = controller
         .transferProgress(consignmentId)
-        .apply(FakeRequest(POST, s"/consignment/$consignmentId/transfer-progress").withCSRFToken)
+        .apply(FakeRequest(POST, s"/judgment/$consignmentId/transfer-progress").withCSRFToken)
 
       playStatus(results) mustBe OK
+      contentAsString(results) must be("""{"fileChecksStatus":"Completed","exportStatus":"Completed"}""")
+      wiremockSfnServer.verify(0, postRequestedFor(anyUrl()))
+    }
 
-      val transferProgressAsString = contentAsString(results)
-      transferProgressAsString must be("{\"fileChecksStatus\":\"Completed\",\"exportStatus\":\"InProgress\"}")
+    "return 403 if the consignment is not a judgment" in {
+      val controller = initialiseFileChecks(getValidJudgmentUserKeycloakConfiguration)
+      setConsignmentTypeResponse(wiremockServer, "standard")
+
+      val results = controller
+        .transferProgress(consignmentId)
+        .apply(FakeRequest(POST, s"/judgment/$consignmentId/transfer-progress").withCSRFToken)
+
+      playStatus(results) mustBe FORBIDDEN
+    }
+
+    "return 403 if the user is not a judgment user" in {
+      val controller = initialiseFileChecks(getValidStandardUserKeycloakConfiguration)
+      setConsignmentTypeResponse(wiremockServer, "judgment")
+
+      val results = controller
+        .transferProgress(consignmentId)
+        .apply(FakeRequest(POST, s"/judgment/$consignmentId/transfer-progress").withCSRFToken)
+
+      playStatus(results) mustBe FORBIDDEN
     }
 
     "throw an error if the API returns an error" in {
-      val controller = initialiseFileChecks(getValidStandardUserKeycloakConfiguration)
+      val controller = initialiseFileChecks(getValidJudgmentUserKeycloakConfiguration)
 
       wiremockServer.stubFor(
         post(urlEqualTo("/graphql"))
@@ -585,7 +669,7 @@ class FileChecksControllerSpec extends FrontEndTestHelper with TableDrivenProper
 
       val transferProgressResponse = controller
         .transferProgress(consignmentId)
-        .apply(FakeRequest(POST, s"/consignment/$consignmentId/transfer-progress").withCSRFToken)
+        .apply(FakeRequest(POST, s"/judgment/$consignmentId/transfer-progress").withCSRFToken)
 
       val exception: Throwable = transferProgressResponse.failed.futureValue
       exception.getMessage must startWith("Unexpected response from GraphQL API")
@@ -651,6 +735,10 @@ class FileChecksControllerSpec extends FrontEndTestHelper with TableDrivenProper
       val recordCheckResultsPage = fileChecksController.judgmentCompleteTransfer(consignmentId).apply(FakeRequest(GET, s"/judgment/$consignmentId/continue-transfer"))
       status(recordCheckResultsPage) mustBe OK
       contentAsString(recordCheckResultsPage) mustBe "Completed"
+      wiremockSfnServer.verify(
+        WireMock.exactly(1),
+        postRequestedFor(anyUrl()).withRequestBody(containing(""""name":"TEST-TDR-2021-GB-export""""))
+      )
     }
 
     "render an error when export status is unknown value" in {
