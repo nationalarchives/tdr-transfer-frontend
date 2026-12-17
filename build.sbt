@@ -15,7 +15,7 @@ libraryDependencies += "org.scalatestplus.play" %% "scalatestplus-play" % "7.0.2
 
 val playVersion = "3.0.3"
 val playPac4jVersion = "13.0.3-PLAY3.0"
-val pac4jVersion = "6.7.0"
+val pac4jVersion = "6.7.1"
 val sttpVersion = "3.11.0"
 val awsUtilsVersion = "0.1.345"
 val jackson3Version = "3.3.0"
@@ -67,7 +67,7 @@ dependencyOverrides ++= Seq(
   "tools.jackson.dataformat" % "jackson-dataformat-yaml" % jackson3Version
 )
 
-val nettyVersion = "4.2.21.Final"
+val nettyVersion = "4.2.22.Final"
 val bouncyCastleVersion = "1.87"
 dependencyOverrides ++= Seq(
   "netty-buffer",
@@ -98,8 +98,8 @@ scalacOptions ++= Seq("-language:implicitConversions")
 libraryDependencies += play.sbt.PlayImport.cacheApi
 libraryDependencies += "com.github.karelcemus" %% "play-redis" % "5.5.0"
 
-libraryDependencies += "org.dhatim" % "fastexcel" % "0.20.3"
-libraryDependencies += "org.dhatim" % "fastexcel-reader" % "0.20.3"
+libraryDependencies += "org.dhatim" % "fastexcel" % "0.20.4"
+libraryDependencies += "org.dhatim" % "fastexcel-reader" % "0.20.4"
 libraryDependencies += "com.github.tototoshi" %% "scala-csv" % "2.0.0"
 
 excludeDependencies ++= Seq(
