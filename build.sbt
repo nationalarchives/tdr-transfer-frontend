@@ -34,7 +34,7 @@ libraryDependencies ++= Seq(
   "uk.gov.nationalarchives" %% "tdr-generated-graphql" % "0.0.501",
   "uk.gov.nationalarchives" %% "tdr-statuses" % "0.0.61",
   "uk.gov.nationalarchives" %% "tdr-service-inputs" % "0.0.61",
-  "uk.gov.nationalarchives" % "da-metadata-schema_2.13" % "0.0.157",
+  "uk.gov.nationalarchives" % "da-metadata-schema_2.13" % "0.0.158",
   "uk.gov.nationalarchives" %% "tdr-metadata-validation" % "0.0.276",
   "uk.gov.nationalarchives" %% "s3-utils" % awsUtilsVersion,
   "uk.gov.nationalarchives" %% "sns-utils" % awsUtilsVersion,
