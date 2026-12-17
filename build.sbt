@@ -32,14 +32,14 @@ libraryDependencies ++= Seq(
   "uk.gov.nationalarchives" %% "tdr-graphql-client" % "0.0.309",
   "uk.gov.nationalarchives" %% "tdr-auth-utils" % "0.0.311",
   "uk.gov.nationalarchives" %% "tdr-generated-graphql" % "0.0.501",
-  "uk.gov.nationalarchives" %% "tdr-statuses" % "0.0.61",
-  "uk.gov.nationalarchives" %% "tdr-service-inputs" % "0.0.61",
+  "uk.gov.nationalarchives" %% "tdr-statuses" % "0.0.63",
+  "uk.gov.nationalarchives" %% "tdr-service-inputs" % "0.0.63",
   "uk.gov.nationalarchives" % "da-metadata-schema_2.13" % "0.0.158",
-  "uk.gov.nationalarchives" %% "tdr-metadata-validation" % "0.0.276",
+  "uk.gov.nationalarchives" %% "tdr-metadata-validation" % "0.0.277",
   "uk.gov.nationalarchives" %% "s3-utils" % awsUtilsVersion,
   "uk.gov.nationalarchives" %% "sns-utils" % awsUtilsVersion,
   "uk.gov.nationalarchives" %% "stepfunction-utils" % awsUtilsVersion,
-  "uk.gov.nationalarchives" %% "tdr-state-control" % "0.0.61",
+  "uk.gov.nationalarchives" %% "tdr-state-control" % "0.0.63",
   "ch.qos.logback" % "logback-classic" % "1.6.8",
   ws,
   "com.github.tomakehurst" % "wiremock-standalone" % "3.0.1" % Test,
@@ -49,9 +49,9 @@ libraryDependencies ++= Seq(
 )
 libraryDependencies += "org.scala-lang.modules" %% "scala-java8-compat" % "1.0.2"
 
-dependencyOverrides += "com.fasterxml.jackson.core" % "jackson-databind" % "2.23.0"
-dependencyOverrides += "com.fasterxml.jackson.core" % "jackson-core" % "2.23.0"
-val jackson2Version = "2.23.0"
+dependencyOverrides += "com.fasterxml.jackson.core" % "jackson-databind" % "2.23.1"
+dependencyOverrides += "com.fasterxml.jackson.core" % "jackson-core" % "2.23.1"
+val jackson2Version = "2.23.1"
 dependencyOverrides ++= Seq(
   "com.fasterxml.jackson.core" % "jackson-databind" % jackson2Version,
   "com.fasterxml.jackson.core" % "jackson-core" % jackson2Version,
