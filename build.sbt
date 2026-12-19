@@ -18,7 +18,7 @@ val playPac4jVersion = "13.0.3-PLAY3.0"
 val pac4jVersion = "6.7.1"
 val sttpVersion = "3.11.0"
 val awsUtilsVersion = "0.1.345"
-val jackson3Version = "3.3.0"
+val jackson3Version = "3.3.1"
 
 libraryDependencies ++= Seq(
   "org.pac4j" %% "play-pac4j" % playPac4jVersion excludeAll (ExclusionRule("commons-io", "commons-io"), ExclusionRule(organization = "com.fasterxml.jackson.core")),
